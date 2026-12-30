@@ -1,0 +1,58 @@
+name: Compilar Lemuroid
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar Lemuroid
+        run: |
+          git init -q .
+          git remote add origin https://github.com/Swordfish90/Lemuroid.git
+          git fetch -q --depth 1 origin f101c0d55c52461ae956c6b7680b88092a8a92cb
+          git checkout -q FETCH_HEAD
+          git submodule update --init --depth 1 lemuroid-cores
+
+      - name: Confirmar antes de salir del juego
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def cambiar(ruta, antes, despues):
+              p = Path(ruta)
+              texto = p.read_text()
+              assert texto.count(antes) == 1, f"No se pudo aplicar el cambio en {ruta}"
+              p.write_text(texto.replace(antes, despues))
+
+          juego = "lemuroid-app/src/main/java/com/swordfish/lemuroid/app/shared/game/BaseGameActivity.kt"
+          cambiar(juego,
+              """                override fun handleOnBackPressed() {
+                              baseGameScreenViewModel.requestFinish()
+                          }
+          """,
+              """                override fun handleOnBackPressed() {
+                              android.app.AlertDialog.Builder(this@BaseGameActivity)
+                                  .setMessage("¿Salir del juego?")
+                                  .setPositiveButton("Salir") { _, _ -> baseGameScreenViewModel.requestFinish() }
+                                  .setNegativeButton("Seguir jugando", null)
+                                  .show()
+                          }
+          """)
+
+          cambiar("lemuroid-app/build.gradle.kts", '"LemuroiDebug"', '"Lemuroid Mod"')
+          PY
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Compilar
+        run: ./gradlew assembleFreeDynamicDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lemuroid-mod
+          path: lemuroid-app/build/outputs/apk/freeDynamic/debug/*.apk
